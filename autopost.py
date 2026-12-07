@@ -109,6 +109,11 @@ def main():
         if isinstance(v, dict): return len(v["ids"]) >= len(parts_of(p))
         return True
 
+    if token and not a.dry_run and now.minute < 15:   # раз в час проверяем, жив ли токен
+        try:
+            call("GET", "/v1.0/me", {"fields": "id", "access_token": token}); print("Токен рабочий.")
+        except Exception as e:
+            print(f"ТОКЕН НЕ РАБОТАЕТ, его нужно обновить: {e}")
     due = sorted((p for p in queue if not finished(p) and datetime.fromisoformat(p["at"]) <= now),
                  key=lambda p: p["at"])
     if not due:
