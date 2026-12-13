@@ -2,8 +2,10 @@
 """Автопостинг в Threads через официальный API. Поддерживает цепочки (ветка 1, ответ в ветке 2) и медиа.
 Читает все файлы очереди queue*.json (queue.json, queue_ab.json и т.д.).
 Часть цепочки: строка или {"text": ..., "media": ["https://...jpg", "https://...mp4"]}.
-Одно медиа: пост с фото/видео. Несколько: карусель."""
-import argparse, json, os, sys, time, urllib.parse, urllib.request
+Одно медиа: пост с фото/видео. Несколько: карусель.
+Ответ на комментарий: запись с полями "reply_to" (код комментария из ссылки /post/КОД или сама ссылка)
+и "post" (код нашего поста, под которым комментарий). Ответы лежат в queue_replies.json."""
+import argparse, json, os, re, sys, time, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -77,6 +79,47 @@ def publish_one(token, part, reply_to=None, topic=None):
         time.sleep(3)
     return call("POST", f"/v1.0/{uid}/threads_publish", {"creation_id": c["id"], "access_token": token})["id"]
 
+def code_of(v):
+    v = str(v).strip()
+    m = re.search(r"/post/([A-Za-z0-9_-]+)", v)
+    return m.group(1) if m else v
+
+_my_posts = {}
+
+def find_my_post_id(token, code):
+    """id нашего поста по коду из ссылки."""
+    if code in _my_posts: return _my_posts[code]
+    after = None
+    for _ in range(6):
+        q = {"fields": "id,shortcode", "limit": 100, "access_token": token}
+        if after: q["after"] = after
+        r = call("GET", "/v1.0/me/threads", q)
+        for x in r.get("data", []):
+            _my_posts[x.get("shortcode")] = x["id"]
+        if code in _my_posts: return _my_posts[code]
+        after = r.get("paging", {}).get("cursors", {}).get("after")
+        if not after or not r.get("data"): break
+    raise RuntimeError(f"наш пост {code} не найден")
+
+def resolve_reply_target(token, p):
+    """id комментария, на который отвечаем."""
+    target = code_of(p["reply_to"])
+    if target.isdigit(): return target
+    if not p.get("post"): raise RuntimeError("у ответа не указан post (код нашего поста)")
+    post = code_of(p["post"])
+    root = find_my_post_id(token, post)
+    if target == post: return root
+    after = None
+    for _ in range(15):
+        q = {"fields": "id,shortcode", "limit": 100, "access_token": token}
+        if after: q["after"] = after
+        r = call("GET", f"/v1.0/{root}/conversation", q)
+        for x in r.get("data", []):
+            if x.get("shortcode") == target: return x["id"]
+        after = r.get("paging", {}).get("cursors", {}).get("after")
+        if not after or not r.get("data"): break
+    raise RuntimeError(f"комментарий {target} не найден под постом {post}")
+
 def parts_of(p):
     return p["parts"] if "parts" in p else [p["text"]]
 
@@ -130,15 +173,20 @@ def main():
         if a.dry_run:
             print(f"[{p['id']}] DRY-RUN ({len(parts)} ч.): {text_of(parts[0])[:50]!r}"); continue
         if not token: sys.exit("THREADS_TOKEN не задан")
+        is_reply = "reply_to" in p
         try:
+            target = resolve_reply_target(token, p) if is_reply and not ids else None
             for i in range(len(ids), len(parts)):
-                ids.append(publish_part(token, parts[i], ids[-1] if ids else None, p.get("topic", DEFAULT_TOPIC)))
+                ids.append(publish_part(token, parts[i], ids[-1] if ids else target, p.get("topic", DEFAULT_TOPIC)))
                 state[p["id"]] = {"ids": ids}; changed = True
                 STATE.write_text(json.dumps(state, indent=1, ensure_ascii=False))
                 if i + 1 < len(parts): time.sleep(5)
             print(f"[{p['id']}] ОПУБЛИКОВАН ({len(parts)} ч.)")
         except Exception as e:
-            print(f"[{p['id']}] ОШИБКА: {e}"); break
+            print(f"[{p['id']}] ОШИБКА: {e}")
+            if is_reply:   # ошибка ответа не останавливает обычные посты
+                state[p["id"]] = {"ids": ids, "error": str(e)[:300]}; changed = True; continue
+            break
     if changed and not a.dry_run:
         STATE.write_text(json.dumps(state, indent=1, ensure_ascii=False))
 
