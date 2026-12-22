@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: "3,18,33,48 * * * *"
   workflow_dispatch:
+    inputs:
+      check_psy:
+        description: "Проверка второго аккаунта без публикации"
+        type: boolean
+        default: false
 concurrency:
   group: autopost
   cancel-in-progress: false
@@ -24,5 +29,32 @@ jobs:
             git config user.email "autopost-bot@users.noreply.github.com"
             git add state.json
             git commit -m "state: published posts"
+            git push
+          fi
+  post_psy:
+    # второй аккаунт @ranis.psy: очередь queue_psy.json, состояние state_psy.json, токен THREADS_TOKEN_PSY
+    needs: post
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check ranis.psy (dry run, publishes nothing)
+        if: ${{ inputs.check_psy == true || inputs.check_psy == 'true' }}
+        env:
+          THREADS_TOKEN_PSY: ${{ secrets.THREADS_TOKEN_PSY }}
+        run: python3 autopost.py --account psy --dry-run
+      - name: Publish due posts (ranis.psy)
+        env:
+          THREADS_TOKEN_PSY: ${{ secrets.THREADS_TOKEN_PSY }}
+        run: python3 autopost.py --account psy
+      - name: Save state (ranis.psy)
+        if: always()
+        run: |
+          if [ -f state_psy.json ] && [ -n "$(git status --porcelain state_psy.json)" ]; then
+            git config user.name "autopost-bot"
+            git config user.email "autopost-bot@users.noreply.github.com"
+            git add state_psy.json
+            git commit -m "state: published posts (psy)"
+            git pull --rebase -q || true
             git push
           fi
