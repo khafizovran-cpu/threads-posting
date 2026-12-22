@@ -4,13 +4,16 @@
 Часть цепочки: строка или {"text": ..., "media": ["https://...jpg", "https://...mp4"]}.
 Одно медиа: пост с фото/видео. Несколько: карусель.
 Ответ на комментарий: запись с полями "reply_to" (код комментария из ссылки /post/КОД или сама ссылка)
-и "post" (код нашего поста, под которым комментарий). Ответы лежат в queue_replies.json."""
+и "post" (код нашего поста, под которым комментарий). Ответы лежат в queue_replies.json.
+Второй аккаунт (--account psy): очередь queue_psy.json, состояние state_psy.json, токен THREADS_TOKEN_PSY.
+Основной аккаунт файл queue_psy.json не читает."""
 import argparse, json, os, re, sys, time, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-STATE = HERE / "state.json"
+STATE = HERE / "state.json"   # для --account psy заменяется на state_psy.json
+PSY_QUEUE = "queue_psy.json"
 API = "https://graph.threads.net"
 MAX_LATE = timedelta(hours=3)   # опоздавшие больше чем на 3 часа не публикуются
 LIMIT = 500
@@ -39,7 +42,7 @@ def remote_state():
     if not IN_CI: return {}
     try:
         if git("fetch", "origin", "main").returncode != 0: return {}
-        r = git("show", "origin/main:state.json")
+        r = git("show", f"origin/main:{STATE.name}")
         return json.loads(r.stdout) if r.returncode == 0 else {}
     except Exception as e:
         print(f"не удалось получить state с origin: {e}"); return {}
@@ -50,13 +53,13 @@ def push_state(state):
     try:
         for _ in range(5):
             git("fetch", "origin", "main")
-            r = git("show", "origin/main:state.json")
+            r = git("show", f"origin/main:{STATE.name}")
             merged = merge_state(json.loads(r.stdout) if r.returncode == 0 else {}, state)
             git("reset", "--hard", "origin/main")
             STATE.write_text(json.dumps(merged, indent=1, ensure_ascii=False))
-            if not git("status", "--porcelain", "state.json").stdout.strip(): return
+            if not git("status", "--porcelain", STATE.name).stdout.strip(): return
             git("config", "user.name", "autopost-bot"); git("config", "user.email", "autopost-bot@users.noreply.github.com")
-            git("add", "state.json"); git("commit", "-m", "state: published posts")
+            git("add", STATE.name); git("commit", "-m", "state: published posts")
             if git("push", "origin", "HEAD:main").returncode == 0: return
             time.sleep(2)
     except Exception as e:
@@ -172,9 +175,13 @@ def parts_of(p):
 def text_of(part):
     return part if isinstance(part, str) else part["text"]
 
-def load_queue():
+def load_queue(account="main"):
+    if account == "psy":
+        f = HERE / PSY_QUEUE
+        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
     queue = []
     for f in sorted(HERE.glob("queue*.json")):
+        if f.name == PSY_QUEUE: continue   # очередь второго аккаунта не попадает в основной
         queue += json.loads(f.read_text(encoding="utf-8"))
     return queue
 
@@ -182,12 +189,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--now", help="ISO-время для теста")
+    ap.add_argument("--account", choices=["main", "psy"], default="main")
     a = ap.parse_args()
-    queue = load_queue()
+    global STATE
+    if a.account == "psy":
+        STATE = HERE / "state_psy.json"
+    queue = load_queue(a.account)
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
     state = merge_state(state, remote_state())
     now = datetime.fromisoformat(a.now) if a.now else datetime.now(timezone.utc)
-    token = os.environ.get("THREADS_TOKEN", "")
+    token_var = "THREADS_TOKEN_PSY" if a.account == "psy" else "THREADS_TOKEN"
+    token = os.environ.get(token_var, "")
 
     def done_ids(pid):
         v = state.get(pid)
@@ -199,11 +211,24 @@ def main():
         if isinstance(v, dict): return len(v["ids"]) >= len(parts_of(p))
         return True
 
+    if a.dry_run:   # проверка без публикации: чей токен и что стоит в очереди
+        if token:
+            try:
+                me = call("GET", "/v1.0/me", {"fields": "id,username", "access_token": token})
+                print(f"Токен {token_var} рабочий, аккаунт @{me.get('username')}")
+            except Exception as e:
+                print(f"Токен {token_var} НЕ РАБОТАЕТ: {e}")
+        else:
+            print(f"{token_var} не задан")
+        todo = sorted((p for p in queue if not finished(p)), key=lambda p: p["at"])
+        print(f"Аккаунт {a.account}: в очереди {len(queue)}, не опубликовано {len(todo)}. Ближайшие:")
+        for p in todo[:8]:
+            print(f"  {p['at']} [{p['id']}] частей: {len(parts_of(p))}, знаков: {len(text_of(parts_of(p)[0]))}")
     if token and not a.dry_run and now.minute < 15:   # раз в час проверяем, жив ли токен
         try:
             call("GET", "/v1.0/me", {"fields": "id", "access_token": token}); print("Токен рабочий.")
         except Exception as e:
-            print(f"ТОКЕН НЕ РАБОТАЕТ, его нужно обновить: {e}")
+            print(f"ТОКЕН {token_var} НЕ РАБОТАЕТ, его нужно обновить: {e}")
     due = sorted((p for p in queue if not finished(p) and datetime.fromisoformat(p["at"]) <= now),
                  key=lambda p: p["at"])
     if not due:
@@ -223,7 +248,10 @@ def main():
             print(f"[{p['id']}] ПРОПУЩЕН: опоздание больше 3 ч"); state[p["id"]] = "missed"; changed = True; continue
         if a.dry_run:
             print(f"[{p['id']}] DRY-RUN ({len(parts)} ч.): {text_of(parts[0])[:50]!r}"); continue
-        if not token: sys.exit("THREADS_TOKEN не задан")
+        if not token:
+            if a.account == "psy":
+                print("THREADS_TOKEN_PSY не задан, второй аккаунт пропущен"); return
+            sys.exit("THREADS_TOKEN не задан")
         is_reply = "reply_to" in p
         try:
             target = resolve_reply_target(token, p) if is_reply and not ids else None
