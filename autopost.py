@@ -16,6 +16,52 @@ MAX_LATE = timedelta(hours=3)   # опоздавшие больше чем на 
 LIMIT = 500
 DEFAULT_TOPIC = "Психология"   # тег темы для поста; у записи в очереди можно задать свой: "topic"
 
+
+import subprocess
+IN_CI = bool(os.environ.get("GITHUB_ACTIONS"))
+
+def git(*args):
+    return subprocess.run(["git", *args], cwd=HERE, capture_output=True, text=True, timeout=60)
+
+def merge_state(a, b):
+    """Объединяет два state.json: у каждого поста берём запись с большим числом id."""
+    out = dict(a)
+    for k, v in b.items():
+        o = out.get(k)
+        if o is None: out[k] = v
+        elif isinstance(v, dict) and isinstance(o, dict):
+            if len(v.get("ids", [])) > len(o.get("ids", [])): out[k] = v
+        elif isinstance(o, dict) and not o.get("ids") and not isinstance(v, dict): out[k] = v
+    return out
+
+def remote_state():
+    """Свежий state.json из origin/main (защита от устаревшего checkout: из-за него 14.12 и 20.12 пост вышел дважды)."""
+    if not IN_CI: return {}
+    try:
+        if git("fetch", "origin", "main").returncode != 0: return {}
+        r = git("show", "origin/main:state.json")
+        return json.loads(r.stdout) if r.returncode == 0 else {}
+    except Exception as e:
+        print(f"не удалось получить state с origin: {e}"); return {}
+
+def push_state(state):
+    """Сразу после публикации сохраняем state в репозиторий (не ждём шага workflow). Ошибки не критичны."""
+    if not IN_CI: return
+    try:
+        for _ in range(5):
+            git("fetch", "origin", "main")
+            r = git("show", "origin/main:state.json")
+            merged = merge_state(json.loads(r.stdout) if r.returncode == 0 else {}, state)
+            git("reset", "--hard", "origin/main")
+            STATE.write_text(json.dumps(merged, indent=1, ensure_ascii=False))
+            if not git("status", "--porcelain", "state.json").stdout.strip(): return
+            git("config", "user.name", "autopost-bot"); git("config", "user.email", "autopost-bot@users.noreply.github.com")
+            git("add", "state.json"); git("commit", "-m", "state: published posts")
+            if git("push", "origin", "HEAD:main").returncode == 0: return
+            time.sleep(2)
+    except Exception as e:
+        print(f"push_state: {e}")
+
 def call(method, path, params):
     data = urllib.parse.urlencode(params).encode()
     url = f"{API}{path}"
@@ -139,6 +185,7 @@ def main():
     a = ap.parse_args()
     queue = load_queue()
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
+    state = merge_state(state, remote_state())
     now = datetime.fromisoformat(a.now) if a.now else datetime.now(timezone.utc)
     token = os.environ.get("THREADS_TOKEN", "")
 
@@ -163,6 +210,10 @@ def main():
         print("Нечего публиковать."); return
     changed = False
     for p in due:
+        if not a.dry_run:
+            state = merge_state(state, remote_state())
+            if finished(p):
+                print(f"[{p['id']}] уже опубликован (по свежему state), пропуск"); continue
         parts = parts_of(p)
         ids = done_ids(p["id"]) or []
         at = datetime.fromisoformat(p["at"])
@@ -180,6 +231,7 @@ def main():
                 ids.append(publish_part(token, parts[i], ids[-1] if ids else target, p.get("topic", DEFAULT_TOPIC)))
                 state[p["id"]] = {"ids": ids}; changed = True
                 STATE.write_text(json.dumps(state, indent=1, ensure_ascii=False))
+                push_state(state)
                 if i + 1 < len(parts): time.sleep(5)
             print(f"[{p['id']}] ОПУБЛИКОВАН ({len(parts)} ч.)")
         except Exception as e:
