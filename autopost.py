@@ -7,7 +7,8 @@
 и "post" (код нашего поста, под которым комментарий). Ответы лежат в queue_replies.json.
 Ответ под своим постом из очереди: запись с полем "under" (id записи-поста в очереди); выходит после этого поста.
 Второй аккаунт (--account psy): очередь queue_psy.json, состояние state_psy.json, токен THREADS_TOKEN_PSY.
-Основной аккаунт файл queue_psy.json не читает."""
+Основной аккаунт файл queue_psy.json не читает.
+Удаление вышедшего поста: id медиа (из state.json) в список delete_main.json или delete_psy.json."""
 import argparse, json, os, re, sys, time, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -186,6 +187,23 @@ def load_queue(account="main"):
         queue += json.loads(f.read_text(encoding="utf-8"))
     return queue
 
+def run_deletes(account, token, state):
+    """Удаляет уже вышедшие посты по списку delete_<аккаунт>.json (id медиа из state.json).
+    На каждый id одна попытка, итог пишется в state как "del:<id>". Нужен токен с правом threads_delete."""
+    f = HERE / f"delete_{account}.json"
+    if not f.exists() or not token: return False
+    changed = False
+    for mid in json.loads(f.read_text(encoding="utf-8")):
+        key = f"del:{mid}"
+        if key in state: continue
+        try:
+            call("DELETE", f"/v1.0/{mid}", {"access_token": token})
+            state[key] = "deleted"; print(f"[{key}] УДАЛЁН")
+        except Exception as e:
+            state[key] = f"error: {str(e)[:200]}"; print(f"[{key}] ОШИБКА удаления: {e}")
+        changed = True
+    return changed
+
 RUN = {}   # с какими параметрами запущен main(), нужно сбору статистики
 
 def collect_stats():
@@ -275,6 +293,8 @@ def main():
             call("GET", "/v1.0/me", {"fields": "id", "access_token": token}); print("Токен рабочий.")
         except Exception as e:
             print(f"ТОКЕН {token_var} НЕ РАБОТАЕТ, его нужно обновить: {e}")
+    if not a.dry_run and run_deletes(a.account, token, state):
+        STATE.write_text(json.dumps(state, indent=1, ensure_ascii=False)); push_state(state)
     due = sorted((p for p in queue if not finished(p) and datetime.fromisoformat(p["at"]) <= now),
                  key=lambda p: p["at"])
     if not due:
