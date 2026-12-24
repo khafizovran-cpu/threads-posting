@@ -189,13 +189,14 @@ def load_queue(account="main"):
 
 def run_deletes(account, token, state):
     """Удаляет уже вышедшие посты по списку delete_<аккаунт>.json (id медиа из state.json).
-    На каждый id одна попытка, итог пишется в state как "del:<id>". Нужен токен с правом threads_delete."""
+    Итог пишется в state как "del:<id>"; после ошибки повтор раз в час. Нужен токен с правом threads_delete."""
     f = HERE / f"delete_{account}.json"
     if not f.exists() or not token: return False
     changed = False
     for mid in json.loads(f.read_text(encoding="utf-8")):
         key = f"del:{mid}"
-        if key in state: continue
+        if state.get(key) == "deleted": continue
+        if key in state and datetime.now(timezone.utc).minute >= 15: continue   # после ошибки повтор раз в час
         try:
             call("DELETE", f"/v1.0/{mid}", {"access_token": token})
             state[key] = "deleted"; print(f"[{key}] УДАЛЁН")
