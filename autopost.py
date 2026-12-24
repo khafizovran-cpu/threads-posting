@@ -5,6 +5,7 @@
 Одно медиа: пост с фото/видео. Несколько: карусель.
 Ответ на комментарий: запись с полями "reply_to" (код комментария из ссылки /post/КОД или сама ссылка)
 и "post" (код нашего поста, под которым комментарий). Ответы лежат в queue_replies.json.
+Ответ под своим постом из очереди: запись с полем "under" (id записи-поста в очереди); выходит после этого поста.
 Второй аккаунт (--account psy): очередь queue_psy.json, состояние state_psy.json, токен THREADS_TOKEN_PSY.
 Основной аккаунт файл queue_psy.json не читает."""
 import argparse, json, os, re, sys, time, urllib.parse, urllib.request
@@ -297,9 +298,18 @@ def main():
             if a.account == "psy":
                 print("THREADS_TOKEN_PSY не задан, второй аккаунт пропущен"); return
             sys.exit("THREADS_TOKEN не задан")
-        is_reply = "reply_to" in p
+        is_reply = "reply_to" in p or "under" in p
+        parent_ids = None
+        if "under" in p and not ids:   # ответ под своим постом из очереди ("under": id записи): ждём, пока тот выйдет
+            pv = state.get(p["under"])
+            parent_ids = pv.get("ids") if isinstance(pv, dict) else None
+            if not parent_ids:
+                print(f"[{p['id']}] ждёт пост {p['under']}"); continue
         try:
-            target = resolve_reply_target(token, p) if is_reply and not ids else None
+            if "under" in p:
+                target = parent_ids[-1] if not ids else None
+            else:
+                target = resolve_reply_target(token, p) if is_reply and not ids else None
             for i in range(len(ids), len(parts)):
                 ids.append(publish_part(token, parts[i], ids[-1] if ids else target, p.get("topic", DEFAULT_TOPIC)))
                 state[p["id"]] = {"ids": ids}; changed = True
