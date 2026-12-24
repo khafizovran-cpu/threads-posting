@@ -1,6 +1,18 @@
 {
- "updated": "2026-12-24T09:01:09+00:00",
+ "updated": "2026-12-24T10:01:21+00:00",
  "posts": [
+  {
+   "id": "18102208175440343",
+   "at": "2026-12-24T09:45:56+0000",
+   "link": "https://www.threads.com/@ranis.hafizov/post/DhU6Z2TGzZF",
+   "text": "РЕБЯТА, ПО КАКОМУ ПРИЗНАКУ ВЫ ПОНИМАЕТЕ, ЧТО ЧЕЛОВЕК ИЗВИНЯЕТСЯ ИСКРЕННЕ? ОДИН ПРИЗНАК.",
+   "views": 0,
+   "likes": 0,
+   "replies": 0,
+   "reposts": 0,
+   "quotes": 0,
+   "shares": 0
+  },
   {
    "id": "18132827674929409",
    "at": "2026-12-24T08:01:12+0000",
@@ -8,7 +20,7 @@
    "text": "ТУТ ЕЩЁ ОСТАЛИСЬ ЛЮДИ, КОТОРЫЕ ПОСЛЕ ССОРЫ ПИШУТ ПЕРВЫМИ, ДАЖЕ ЕСЛИ НЕ ВИНОВАТЫ? ОТЗОВИТЕСЬ)",
    "views": 0,
    "likes": 0,
-   "replies": 0,
+   "replies": 1,
    "reposts": 0,
    "quotes": 0,
    "shares": 0
@@ -42,7 +54,12 @@
    "at": "2026-12-23T16:45:50+0000",
    "link": "https://www.threads.com/@ranis.hafizov/post/DhTFqbBEWZM",
    "text": "Ребят, я наконец-то сделал свой первый сервис. Называется Мирилка. Он для тех, кто поругался с близким и не знает, как п",
-   "error": "HTTP 500: {\"error\":{\"code\":1,\"message\":\"Please reduce the amount of data you're asking for, then retry your request\"}}"
+   "views": 10,
+   "likes": 0,
+   "replies": 3,
+   "reposts": 0,
+   "quotes": 0,
+   "shares": 0
   },
   {
    "id": "17942981406221998",
@@ -181,7 +198,7 @@
    "at": "2026-12-22T10:31:04+0000",
    "link": "https://www.threads.com/@ranis.hafizov/post/DhP1-k_EV7Z",
    "text": "РЕБЯТА, ПО КАКОМУ ПРИЗНАКУ ВЫ ПОНИМАЕТЕ, ЧТО С ЧЕЛОВЕКОМ МОЖНО БЫТЬ СОБОЙ? ОДИН ПРИЗНАК.",
-   "views": 161,
+   "views": 162,
    "likes": 0,
    "replies": 2,
    "reposts": 0,
@@ -1780,18 +1797,6 @@
    "views": 10654,
    "likes": 10,
    "replies": 28,
-   "reposts": 0,
-   "quotes": 0,
-   "shares": 0
-  },
-  {
-   "id": "18403622776166060",
-   "at": "2026-12-14T16:30:58+0000",
-   "link": "https://www.threads.com/@ranis.hafizov/post/Dg74zliiX2k",
-   "text": "Ребята, а кто ещё переписывает сообщение 5 раз, прежде чем отправить?\nИли я один такой?",
-   "views": 309,
-   "likes": 1,
-   "replies": 2,
    "reposts": 0,
    "quotes": 0,
    "shares": 0
