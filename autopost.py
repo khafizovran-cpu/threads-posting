@@ -8,6 +8,7 @@
 Ответ под своим постом из очереди: запись с полем "under" (id записи-поста в очереди); выходит после этого поста.
 Второй аккаунт (--account psy): очередь queue_psy.json, состояние state_psy.json, токен THREADS_TOKEN_PSY.
 Основной аккаунт файл queue_psy.json не читает.
+Пауза аккаунта: файл pause_main.txt или pause_psy.txt в корне, пока он есть, посты и ответы не выходят.
 Удаление вышедшего поста: id медиа (из state.json) в список delete_main.json или delete_psy.json."""
 import argparse, json, os, re, sys, time, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
@@ -296,6 +297,8 @@ def main():
             print(f"ТОКЕН {token_var} НЕ РАБОТАЕТ, его нужно обновить: {e}")
     if not a.dry_run and run_deletes(a.account, token, state):
         STATE.write_text(json.dumps(state, indent=1, ensure_ascii=False)); push_state(state)
+    if not a.dry_run and (HERE / f"pause_{a.account}.txt").exists():   # пауза аккаунта: ничего не публикуем
+        print(f"Аккаунт {a.account} на паузе (файл pause_{a.account}.txt), публикация пропущена."); return
     due = sorted((p for p in queue if not finished(p) and datetime.fromisoformat(p["at"]) <= now),
                  key=lambda p: p["at"])
     if not due:
