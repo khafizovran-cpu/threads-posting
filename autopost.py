@@ -185,12 +185,57 @@ def load_queue(account="main"):
         queue += json.loads(f.read_text(encoding="utf-8"))
     return queue
 
+RUN = {}   # с какими параметрами запущен main(), нужно сбору статистики
+
+def collect_stats():
+    """Раз в час сохраняет просмотры и реакции по постам за 10 дней в stats_api_<аккаунт>.json.
+    Ничего не публикует. Любая ошибка здесь не влияет на публикацию."""
+    acc = RUN.get("account")
+    if not acc or RUN.get("dry") or not IN_CI: return
+    out = HERE / f"stats_api_{acc}.json"
+    now = datetime.now(timezone.utc)
+    if now.minute >= 15 and out.exists(): return
+    token = os.environ.get("THREADS_TOKEN_PSY" if acc == "psy" else "THREADS_TOKEN", "")
+    if not token: return
+    since = int((now - timedelta(days=10)).timestamp())
+    posts, after = [], None
+    for _ in range(5):
+        q = {"fields": "id,shortcode,permalink,timestamp,text", "limit": 100, "since": since, "access_token": token}
+        if after: q["after"] = after
+        r = call("GET", "/v1.0/me/threads", q)
+        posts += r.get("data", [])
+        after = r.get("paging", {}).get("cursors", {}).get("after")
+        if not after or not r.get("data"): break
+    rows = []
+    for p in posts[:150]:
+        row = {"id": p["id"], "at": p.get("timestamp"), "link": p.get("permalink"), "text": (p.get("text") or "")[:120]}
+        try:
+            ins = call("GET", f"/v1.0/{p['id']}/insights", {"metric": "views,likes,replies,reposts,quotes,shares", "access_token": token})
+            for m in ins.get("data", []):
+                v = m.get("values") or [{}]
+                row[m["name"]] = v[0].get("value", m.get("total_value", {}).get("value"))
+        except Exception as e:
+            row["error"] = str(e)[:150]
+            if not rows:   # первая же ошибка (например, у токена нет права на статистику): дальше не ходим
+                print(f"статистика недоступна: {e}"); rows.append(row); break
+        rows.append(row)
+    out.write_text(json.dumps({"updated": now.isoformat(timespec="seconds"), "posts": rows}, indent=1, ensure_ascii=False), encoding="utf-8")
+    print(f"статистика: {len(rows)} постов -> {out.name}")
+    git("config", "user.name", "autopost-bot"); git("config", "user.email", "autopost-bot@users.noreply.github.com")
+    git("add", out.name)
+    if git("commit", "-m", f"stats: {acc}", "--", out.name).returncode != 0: return
+    for _ in range(3):
+        git("pull", "--rebase", "--autostash", "origin", "main")
+        if git("push", "origin", "HEAD:main").returncode == 0: return
+        time.sleep(2)
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--now", help="ISO-время для теста")
     ap.add_argument("--account", choices=["main", "psy"], default="main")
     a = ap.parse_args()
+    RUN.update(account=a.account, dry=a.dry_run)
     global STATE
     if a.account == "psy":
         STATE = HERE / "state_psy.json"
@@ -271,3 +316,7 @@ def main():
         STATE.write_text(json.dumps(state, indent=1, ensure_ascii=False))
 
 main()
+try:
+    collect_stats()
+except Exception as e:
+    print(f"статистика: ошибка {e}")
