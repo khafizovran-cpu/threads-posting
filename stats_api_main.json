@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-24T08:01:15+00:00",
+ "updated": "2026-12-24T09:01:09+00:00",
  "posts": [
   {
    "id": "18132827674929409",
@@ -42,12 +42,7 @@
    "at": "2026-12-23T16:45:50+0000",
    "link": "https://www.threads.com/@ranis.hafizov/post/DhTFqbBEWZM",
    "text": "Ребят, я наконец-то сделал свой первый сервис. Называется Мирилка. Он для тех, кто поругался с близким и не знает, как п",
-   "views": 10,
-   "likes": 0,
-   "replies": 3,
-   "reposts": 0,
-   "quotes": 0,
-   "shares": 0
+   "error": "HTTP 500: {\"error\":{\"code\":1,\"message\":\"Please reduce the amount of data you're asking for, then retry your request\"}}"
   },
   {
    "id": "17942981406221998",
