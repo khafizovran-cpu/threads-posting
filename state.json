@@ -1584,5 +1584,6 @@
   "ids": [
    "18034840259923472"
   ]
- }
+ },
+ "del:17992596018066369": "error: HTTP 403: {\"error\":{\"message\":\"Application does not have permission for this action\",\"code\":10,\"type\":\"THApiException\",\"fbtrace_id\":\"ApHUK2TofEOxZF1kJHQmrh3\"}}"
 }
